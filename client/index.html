@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Anormais FPS</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+    <div id="hitmarker"></div>
+    <div id="dmgnum"></div>
+    <div id="scope" class="hidden"></div>
+    <div id="dmgflash"></div>
+    <div id="underwater"></div>
+    <div id="toast"></div>
+    <div id="mousehint" class="hidden">🖱️ Clique no jogo para travar o mouse · sem travar: arraste com o mouse ou use as setas ← → ↑ ↓</div>
+    <div id="stats"><span id="fps">0</span> FPS · <span id="ping">0</span> ms</div>
+
+    <div id="topright">
+      <div id="mapwrap">
+        <canvas id="minimap" width="200" height="200"></canvas>
+        <div id="compass">N</div>
+      </div>
+      <div id="killfeed"></div>
+    </div>
+
+    <div id="leftbar">
+      <div class="itembox" id="nadebox"><span class="key">G</span><span class="icon">💣</span><span id="nadecount">x3</span></div>
+      <div class="itembox" id="icebox"><span class="key">Q</span><span class="icon">🧊</span><span id="icecount">x3</span></div>
+    </div>
+
+    <div id="vitals">
+      <div id="vitalstext"><b id="hpnum">200</b> / 200</div>
+      <div id="vitalbar"><div id="shfill"></div><div id="hpfill"></div></div>
+      <div id="vitallabels"><span>VIDA</span><span>ESCUDO</span></div>
+    </div>
+
+    <div id="weaponpanel">
+      <div id="ammo"><span id="mag">30</span><span class="res"> / <span id="res">120</span></span></div>
+      <div id="weaponname">Fuzil AR</div>
+      <div id="reloadtxt" class="hidden">RECARREGANDO…</div>
+      <div id="slots"></div>
+    </div>
+  </div>
+
+  <div id="scoreboard" class="hidden">
+    <h2>Placar</h2>
+    <table><thead><tr><th>Jogador</th><th>Abates</th><th>Mortes</th></tr></thead><tbody id="scorebody"></tbody></table>
+  </div>
+
+  <div id="death" class="hidden">
+    <h1>ELIMINADO</h1>
+    <p>por <b id="killer"></b></p>
+    <p class="small">Renascendo…</p>
+  </div>
+
+  <div id="menu">
+    <div class="card">
+      <h1>ANORMAIS <span>FPS</span></h1>
+      <p class="tag">Tiroteio online na Vila Bambu</p>
+      <input id="name" maxlength="16" placeholder="Seu nome" autocomplete="off" />
+      <button id="play">JOGAR</button>
+      <p id="status"></p>
+      <div class="controls">
+        <b>WASD</b> andar · <b>Mouse</b> mirar · <b>Clique</b> atirar · <b>Botão direito</b> mira/zoom<br />
+        <b>Shift</b> correr · <b>Espaço</b> pular · <b>R</b> recarregar · <b>G</b> granada · <b>Q</b> parede de gelo · <b>F</b> entrar/sair de carro ou moto<br />
+        <b>1–5</b> ou <b>rodinha</b> trocar arma · <b>V</b> 1ª/3ª pessoa · <b>Tab</b> placar · <b>Esc</b> soltar mouse
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
