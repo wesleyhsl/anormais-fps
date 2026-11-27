@@ -29,7 +29,7 @@ function client(port) {
 }
 
 test('servidor: arquivos, segurança de caminho e partida online', async (t) => {
-  const srv = await startServer({ port: 0, bots: 0, quiet: true });
+  const srv = await startServer({ port: 0, bots: 0, quiet: true, startWeapons: ['ar', 'pistol'] });
   t.after(() => srv.close());
   const base = `http://localhost:${srv.port}`;
 

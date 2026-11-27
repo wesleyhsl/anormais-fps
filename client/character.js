@@ -125,12 +125,13 @@ export function createGun(type) {
   return g;
 }
 
-// ---------- humano ----------
-const SKINS = [0xf1c9a5, 0xe0ac86, 0xc68a62, 0x8d5a3b, 0x5e3a26];
-const HAIRS = [0x1b1612, 0x3b2617, 0x6b4223, 0xd6b25e, 0x9b2f23, 0x2f4fbf];
-const JACKETS = [0x23293a, 0x1d1d22, 0x4b5a3e, 0x5d2430, 0x5a5f66, 0x274a63];
-const SHIRTS = [0x9fd9b6, 0xeeeeee, 0xf2c14e, 0x9cc9ef, 0xe07a7a];
-const PANTS = [0x1f2228, 0x2c3a55, 0x7a6a4f, 0x4a4d52];
+// ---------- humano estilo anime (cel-shading + contorno) ----------
+const SKINS = [0xffe0c8, 0xf6cfae, 0xe3b08a, 0xb57a52, 0x7a4a2e];
+const HAIRS = [0x1d1a24, 0x3b5bdb, 0xff6fa8, 0xff8a2a, 0xf2f2f2, 0x5a3a2a, 0x2fbf9f, 0xc8323c];
+const EYES = [0x2f6fe0, 0x2fbf6f, 0xc8323c, 0x8a4fff, 0xe0a020, 0x3a2a1a];
+const JACKETS = [0x23293a, 0x1d1d22, 0x2f4f3a, 0x6b1f2f, 0xe8e8ee, 0x274a63, 0x3a2a5a];
+const SHIRTS = [0xffffff, 0xf2c14e, 0x9fd9b6, 0xff7a7a, 0x9cc9ef];
+const PANTS = [0x1f2228, 0x2c3a55, 0x4a4d52, 0x3a2f28];
 
 function hashInt(n) {
   let h = Math.imul(n | 0, 2654435761);
@@ -140,108 +141,154 @@ function hashInt(n) {
   return h >>> 0;
 }
 
+let toonRamp = null;
+function ramp() {
+  if (toonRamp) return toonRamp;
+  const data = new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]);
+  toonRamp = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter;
+  toonRamp.needsUpdate = true;
+  return toonRamp;
+}
+const toonCache = new Map();
+function toon(color) {
+  if (!toonCache.has(color)) toonCache.set(color, new THREE.MeshToonMaterial({ color, gradientMap: ramp() }));
+  return toonCache.get(color);
+}
+const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x14121a, side: THREE.BackSide });
+// casca invertida um pouco maior = contorno preto de desenho
+function outlined(geo, material, sx, sy, sz, x, y, z, w = 0.012) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  const m = new THREE.Mesh(geo, material);
+  m.scale.set(sx, sy, sz);
+  m.castShadow = true;
+  const o = new THREE.Mesh(geo, OUTLINE);
+  o.scale.set(sx + w, sy + w, sz + w);
+  g.add(m, o);
+  return g;
+}
+function limbOutlined(a, b, r, material) {
+  const len = Math.max(0.001, a.distanceTo(b));
+  const geo = new THREE.CapsuleGeometry(r, len, 4, 12);
+  const g = new THREE.Group();
+  g.position.copy(a).add(b).multiplyScalar(0.5);
+  g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  const m = new THREE.Mesh(geo, material);
+  m.castShadow = true;
+  m.userData.ownGeo = true;
+  const o = new THREE.Mesh(geo, OUTLINE);
+  o.scale.setScalar(1.12);
+  g.add(m, o);
+  return g;
+}
+
+// tronco orgânico (torno): cintura fina, peito largo, ombros arredondados
+const TORSO = () => cached('torso', () => {
+  const pts = [[0.0, 0], [0.15, 0.0], [0.16, 0.06], [0.14, 0.16], [0.15, 0.26], [0.18, 0.36], [0.19, 0.42], [0.16, 0.48], [0.07, 0.53], [0.0, 0.54]];
+  return new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 20);
+});
+
 export function createCharacter(seed = 1) {
   const h = hashInt(seed + 7);
   const pick = (arr, k) => arr[(h >>> k) % arr.length];
   const look = {
-    skin: pick(SKINS, 0), hair: pick(HAIRS, 3), jacket: pick(JACKETS, 6), shirt: pick(SHIRTS, 9),
-    pants: pick(PANTS, 12), style: (h >>> 15) % 3, backpack: ((h >>> 18) & 1) === 1,
+    skin: pick(SKINS, 0), hair: pick(HAIRS, 3), eye: pick(EYES, 6), jacket: pick(JACKETS, 9), shirt: pick(SHIRTS, 12),
+    pants: pick(PANTS, 15), style: (h >>> 18) % 3, backpack: ((h >>> 21) & 1) === 1,
   };
   const M = {
-    skin: mat(look.skin, 0.6), hair: mat(look.hair, 0.8), jacket: mat(look.jacket, 0.75),
-    shirt: mat(look.shirt, 0.8), pants: mat(look.pants, 0.85), shoe: mat(0x2a2a2a, 0.6),
-    sole: mat(0xeeeeee, 0.6), white: mat(0xffffff, 0.3), eye: mat(0x1a1410, 0.2),
-    belt: mat(0x3a2a1a, 0.5), mouth: mat(0x8a3b3b, 0.6), pack: mat(0x6b4f2f, 0.8),
+    skin: toon(look.skin), hair: toon(look.hair), jacket: toon(look.jacket), shirt: toon(look.shirt), pants: toon(look.pants),
+    shoe: toon(0xf4f4f4), sole: toon(0x2a2a2a), white: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    iris: new THREE.MeshBasicMaterial({ color: look.eye }), pupil: new THREE.MeshBasicMaterial({ color: 0x0d0b12 }),
+    belt: toon(0x2a2018), mouth: new THREE.MeshBasicMaterial({ color: 0x8a3b3b }), pack: toon(0x6b4f2f),
+    blush: new THREE.MeshBasicMaterial({ color: 0xff9aa8, transparent: true, opacity: 0.45 }),
   };
 
   const root = new THREE.Group();
-  const body = new THREE.Group(); // balanço do corpo
+  const body = new THREE.Group();
   root.add(body);
 
-  // pernas: pivô no quadril, joelho filho
   const legs = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group();
-    hip.position.set(0.1 * s, 0.95, 0);
-    hip.add(mesh(new THREE.CapsuleGeometry(0.085, 0.32, 4, 10), M.pants, 1, 1, 1, 0, -0.22, 0));
+    hip.position.set(0.095 * s, 0.93, 0);
+    hip.add(outlined(new THREE.CapsuleGeometry(0.085, 0.3, 6, 12), M.pants, 1, 1, 1, 0, -0.21, 0));
     const knee = new THREE.Group();
-    knee.position.set(0, -0.45, 0);
-    knee.add(mesh(new THREE.CapsuleGeometry(0.07, 0.3, 4, 10), M.pants, 1, 1, 1, 0, -0.2, 0));
-    // tênis
-    knee.add(mesh(BOX(), M.shoe, 0.12, 0.09, 0.27, 0, -0.41, -0.05));
-    knee.add(mesh(BOX(), M.sole, 0.125, 0.03, 0.28, 0, -0.46, -0.05));
+    knee.position.set(0, -0.44, 0);
+    knee.add(outlined(new THREE.CapsuleGeometry(0.07, 0.28, 6, 12), M.pants, 1, 1, 1, 0, -0.19, 0));
+    knee.add(outlined(SPH(), M.shoe, 0.075, 0.06, 0.15, 0, -0.42, -0.05, 0.01)); // tênis
+    knee.add(mesh(SPH(), M.sole, 0.078, 0.025, 0.155, 0, -0.455, -0.05));
     hip.add(knee);
     body.add(hip);
     legs.push({ hip, knee });
   }
 
-  // parte de cima (gira com a mira)
   const upper = new THREE.Group();
   upper.position.set(0, 0.98, 0);
   body.add(upper);
-  const U = (m) => { m.position.y -= 0.98; upper.add(m); return m; };
-  U(mesh(BOX(), M.pants, 0.32, 0.16, 0.2, 0, 0.98, 0)); // quadril
-  U(mesh(BOX(), M.belt, 0.33, 0.045, 0.21, 0, 1.05, 0));
-  U(mesh(new THREE.CapsuleGeometry(0.16, 0.24, 6, 14), M.jacket, 1.12, 1, 0.68, 0, 1.25, 0)); // tronco
-  U(mesh(BOX(), M.shirt, 0.16, 0.36, 0.06, 0, 1.24, -0.1)); // camiseta por baixo do casaco aberto
-  U(mesh(BOX(), M.jacket, 0.07, 0.07, 0.05, -0.11, 1.45, -0.08)); // gola
-  U(mesh(BOX(), M.jacket, 0.07, 0.07, 0.05, 0.11, 1.45, -0.08));
-  if (look.backpack) {
-    U(mesh(BOX(), M.pack, 0.28, 0.34, 0.14, 0, 1.25, 0.17));
-    U(mesh(BOX(), M.pack, 0.04, 0.4, 0.02, -0.1, 1.27, -0.105));
-    U(mesh(BOX(), M.pack, 0.04, 0.4, 0.02, 0.1, 1.27, -0.105));
-  }
-  // pescoço e cabeça
-  U(mesh(CYL(), M.skin, 0.055, 0.1, 0.055, 0, 1.53, 0));
+  upper.add(outlined(SPH(), M.pants, 0.17, 0.11, 0.12, 0, -0.03, 0));
+  upper.add(outlined(TORSO(), M.jacket, 1, 1, 0.68, 0, -0.04, 0, 0.03));
+  const vneck = mesh(cached('shirtV', () => new THREE.CircleGeometry(0.11, 3)), M.shirt, 0.9, 1.6, 1, 0, 0.3, -0.125);
+  vneck.rotation.set(0, Math.PI, Math.PI / 2);
+  upper.add(vneck);
+  const belt = mesh(cached('belt', () => new THREE.TorusGeometry(0.155, 0.018, 6, 20)), M.belt, 1, 1, 0.68, 0, 0.04, 0);
+  belt.rotation.x = Math.PI / 2;
+  upper.add(belt);
+  if (look.backpack) upper.add(outlined(SPH(), M.pack, 0.15, 0.18, 0.08, 0, 0.27, 0.15));
+  upper.add(mesh(CYL(), M.skin, 0.05, 0.1, 0.05, 0, 0.55, 0));
   const head = new THREE.Group();
-  head.position.set(0, 1.66 - 0.98, 0);
+  head.position.set(0, 0.7, 0);
   upper.add(head);
-  head.add(mesh(SPH(), M.skin, 0.105, 0.125, 0.11, 0, 0, 0));
-  head.add(mesh(SPH(), M.skin, 0.075, 0.06, 0.07, 0, -0.07, -0.025)); // queixo
+  head.add(outlined(SPH(), M.skin, 0.125, 0.14, 0.13, 0, 0, 0, 0.012));
+  head.add(mesh(SPH(), M.skin, 0.085, 0.07, 0.085, 0, -0.075, -0.035)); // queixo afinado
   for (const s of [-1, 1]) {
-    head.add(mesh(SPH(), M.white, 0.022, 0.016, 0.01, 0.042 * s, 0.015, -0.1));
-    head.add(mesh(SPH(), M.eye, 0.012, 0.014, 0.008, 0.042 * s, 0.015, -0.107));
-    const brow = mesh(BOX(), M.hair, 0.04, 0.009, 0.01, 0.043 * s, 0.045, -0.103);
-    brow.rotation.z = -0.15 * s;
+    const eye = new THREE.Group();
+    eye.position.set(0.048 * s, 0.0, -0.118);
+    eye.add(mesh(SPH(), M.white, 0.03, 0.038, 0.01, 0, 0, 0));
+    eye.add(mesh(SPH(), M.iris, 0.024, 0.032, 0.01, 0, -0.004, -0.004));
+    eye.add(mesh(SPH(), M.pupil, 0.012, 0.018, 0.01, 0, -0.004, -0.007));
+    eye.add(mesh(SPH(), M.white, 0.008, 0.009, 0.005, 0.009 * s, 0.012, -0.011));
+    eye.add(mesh(SPH(), M.white, 0.004, 0.004, 0.005, -0.008 * s, -0.016, -0.011));
+    eye.add(mesh(BOX(), M.pupil, 0.064, 0.007, 0.01, 0, 0.037, -0.002)); // cílio
+    eye.rotation.y = -0.25 * s;
+    head.add(eye);
+    const brow = mesh(BOX(), M.hair, 0.045, 0.008, 0.01, 0.05 * s, 0.058, -0.122);
+    brow.rotation.z = -0.18 * s;
     head.add(brow);
-    head.add(mesh(SPH(), M.skin, 0.018, 0.03, 0.02, 0.105 * s, 0.0, 0.0)); // orelhas
+    head.add(mesh(SPH(), M.blush, 0.022, 0.01, 0.005, 0.07 * s, -0.04, -0.112));
+    head.add(mesh(SPH(), M.skin, 0.018, 0.03, 0.02, 0.123 * s, -0.01, 0.0));
   }
-  head.add(mesh(SPH(), M.skin, 0.014, 0.022, 0.02, 0, -0.01, -0.112)); // nariz
-  head.add(mesh(BOX(), M.mouth, 0.035, 0.007, 0.01, 0, -0.055, -0.1));
-  // cabelo
-  const capGeo = cached('hairCap', () => new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55));
-  const cap = mesh(capGeo, M.hair, 0.115, 0.135, 0.122, 0, 0.01, 0.006);
-  cap.rotation.x = -0.25;
+  head.add(mesh(SPH(), M.skin, 0.008, 0.012, 0.01, 0, -0.035, -0.128));
+  head.add(mesh(BOX(), M.mouth, 0.03, 0.006, 0.01, 0, -0.07, -0.118));
+  const cone = cached('cone', () => new THREE.ConeGeometry(1, 1, 8));
+  const capGeo = cached('hairCap', () => new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.6));
+  const cap = outlined(capGeo, M.hair, 0.137, 0.15, 0.143, 0, 0.012, 0.008, 0.012);
+  cap.rotation.x = -0.3;
   head.add(cap);
-  if (look.style === 0) {
-    // franja + mechas
-    for (let k = -2; k <= 2; k++) {
-      const strand = mesh(SPH(), M.hair, 0.035, 0.05, 0.03, k * 0.035, 0.07, -0.095);
-      strand.rotation.z = k * 0.2;
-      head.add(strand);
-    }
-  } else if (look.style === 1) {
-    // rabo de cavalo
-    head.add(mesh(SPH(), M.hair, 0.05, 0.09, 0.05, 0, -0.02, 0.13));
-    head.add(mesh(SPH(), M.hair, 0.04, 0.1, 0.04, 0, -0.12, 0.14));
-  } else {
-    // espetado
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      const spike = mesh(cached('cone', () => new THREE.ConeGeometry(1, 1, 8)), M.hair, 0.03, 0.08, 0.03, Math.cos(a) * 0.06, 0.12, Math.sin(a) * 0.06);
-      spike.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6);
-      head.add(spike);
-    }
+  for (let k = -3; k <= 3; k++) {
+    const bang = outlined(cone, M.hair, 0.035, 0.11, 0.025, k * 0.033, 0.07, -0.118, 0.006);
+    bang.rotation.set(-0.35, 0, Math.PI + k * 0.12);
+    head.add(bang);
+  }
+  const spikes = look.style === 0 ? 9 : look.style === 1 ? 5 : 7;
+  for (let k = 0; k < spikes; k++) {
+    const a = (k / spikes) * Math.PI * 1.2 - Math.PI * 0.1;
+    const len = look.style === 0 ? 0.16 : 0.12;
+    const sp = outlined(cone, M.hair, 0.045, len, 0.045, Math.cos(a) * 0.1, 0.06 + Math.sin(a) * 0.03, 0.04 + Math.sin(a) * 0.06, 0.008);
+    sp.rotation.set(0.9 + Math.sin(a) * 0.4, 0, -Math.cos(a) * 1.1);
+    head.add(sp);
+  }
+  if (look.style === 1) {
+    const tail = outlined(cone, M.hair, 0.06, 0.3, 0.06, 0, -0.1, 0.16, 0.01);
+    tail.rotation.x = 2.7;
+    head.add(tail);
   }
 
-  // braços + arma (recriados quando troca de arma)
   const arms = new THREE.Group();
-  arms.position.set(0, 1.42 - 0.98, 0); // pivô nos ombros
+  arms.position.set(0, 0.44, 0);
   upper.add(arms);
-  // arma nas costas (detalhe)
   const backGun = new THREE.Group();
-  backGun.position.set(0.0, 1.27 - 0.98, look.backpack ? 0.28 : 0.17);
-  // cano apontando para cima-direita, deitado nas costas
+  backGun.position.set(0.0, 0.29, look.backpack ? 0.24 : 0.15);
   backGun.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0.55, 0.83, 0).normalize());
   upper.add(backGun);
 
@@ -290,11 +337,11 @@ export function setCharacterWeapon(model, type) {
     const shoulder = new THREE.Vector3(0.2 * side, 0, 0);
     const target = hand.clone().applyMatrix4(gun.matrix);
     const elbow = solveElbow(shoulder, target, L1, L2, new THREE.Vector3(0.5 * side, -1, 0.2).normalize());
-    u.arms.add(limb(shoulder, elbow, 0.058, u.M.jacket));
+    u.arms.add(limbOutlined(shoulder, elbow, 0.055, u.M.jacket));
     const wrist = elbow.clone().lerp(target, 0.86);
-    u.arms.add(limb(elbow, wrist, 0.048, u.M.jacket));
-    u.arms.add(mesh(SPH(), u.M.skin, 0.042, 0.05, 0.045, target.x, target.y, target.z));
-    u.arms.add(mesh(SPH(), u.M.jacket, 0.075, 0.07, 0.075, shoulder.x, shoulder.y + 0.01, shoulder.z)); // ombro
+    u.arms.add(limbOutlined(elbow, wrist, 0.046, u.M.jacket));
+    u.arms.add(outlined(SPH(), u.M.skin, 0.042, 0.05, 0.045, target.x, target.y, target.z, 0.008));
+    u.arms.add(outlined(SPH(), u.M.jacket, 0.075, 0.07, 0.075, shoulder.x, shoulder.y + 0.01, shoulder.z, 0.01)); // ombro
   }
   u.backGun.clear();
   const back = createGun(type === 'sniper' ? 'ar' : 'sniper');
@@ -303,7 +350,7 @@ export function setCharacterWeapon(model, type) {
 }
 
 // vel: {fwd, side} em m/s no referencial do personagem
-export function animateCharacter(model, dt, fwd, side, pitch, inAir, alive) {
+export function animateCharacter(model, dt, fwd, side, pitch, inAir, alive, seated = false) {
   const u = model.userData;
   if (!alive) {
     u.deadT = Math.min(1, u.deadT + dt * 2.5);
@@ -314,6 +361,18 @@ export function animateCharacter(model, dt, fwd, side, pitch, inAir, alive) {
   }
   u.deadT = 0;
   u.body.rotation.x = 0;
+  if (seated) {
+    // sentado na moto: coxas para frente, joelhos dobrados
+    for (let i = 0; i < 2; i++) {
+      u.legs[i].hip.rotation.set(1.35, 0, (i === 0 ? -1 : 1) * 0.18);
+      u.legs[i].knee.rotation.x = -1.5;
+    }
+    u.body.position.y = 0;
+    u.upper.rotation.set(-0.25, 0, 0);
+    u.arms.rotation.x = 0.2;
+    u.head.rotation.x = 0.15;
+    return;
+  }
   const speed = Math.hypot(fwd, side);
   const amt = Math.min(1, speed / 6);
   const dir = fwd < -0.3 ? -1 : 1;
@@ -329,6 +388,7 @@ export function animateCharacter(model, dt, fwd, side, pitch, inAir, alive) {
       L.hip.rotation.x = s * 0.65 * amt;
       L.knee.rotation.x = -Math.max(0, Math.sin(u.phase + (i === 0 ? 1.2 : 1.2 + Math.PI))) * 1.1 * amt - 0.05;
     }
+    L.hip.rotation.y = 0;
     L.hip.rotation.z = side ? Math.sign(side) * 0.1 * amt * (i === 0 ? 1 : -1) : 0;
   }
   u.body.position.y = inAir ? 0 : Math.abs(Math.cos(u.phase)) * 0.05 * amt;

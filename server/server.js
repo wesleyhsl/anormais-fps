@@ -42,8 +42,8 @@ function resolveFile(urlPath) {
   return null;
 }
 
-export function startServer({ port = Number(process.env.PORT) || 3000, seed = Number(process.env.SEED) || 1337, bots = 6, quiet = false } = {}) {
-  const game = new Game({ seed, bots });
+export function startServer({ port = Number(process.env.PORT) || 3000, seed = Number(process.env.SEED) || 1337, bots = 6, quiet = false, startWeapons } = {}) {
+  const game = new Game({ seed, bots, ...(startWeapons ? { startWeapons } : {}) });
   const server = http.createServer((req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();

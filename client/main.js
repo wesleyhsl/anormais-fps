@@ -4,12 +4,16 @@ import {
   PLAYER, WATER_LEVEL, HALF, GRID_RES, NADE,
 } from '/shared/world.js';
 import { WEAPONS, WEAPON_ORDER, freshAmmo, MAX_HP, MAX_SHIELD, NADES_START, INTERP_MS } from '/shared/weapons.js';
-import { createCharacter, setCharacterWeapon, animateCharacter, gunMuzzleWorld, createViewmodel } from './character.js';
+import { createCharacter, setCharacterWeapon, animateCharacter, gunMuzzleWorld, createViewmodel, createGun } from './character.js';
 import { buildScenery, buildMinimapBase } from './scenery.js';
 import { createCar, createMoto, spinWheels } from './vehicles.js';
 import { VEHICLES, ICE } from '/shared/world.js';
 import { PROTOCOL_VERSION } from '/shared/version.js';
 import * as sfx from './audio.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -30,7 +34,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.1;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const SKY = new THREE.Color(0xcfe9f7);
@@ -55,10 +59,19 @@ sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
 const SUN_DIR = new THREE.Vector3(-0.45, 1, -0.35).normalize();
 
+// pós-processamento: brilho (bloom) suave em lanternas, faróis e explosões
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.35, 0.5, 0.88);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+let useComposer = true;
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // ---------- mundo ----------
@@ -77,7 +90,7 @@ function buildWorld(seed) {
 const me = { x: 0, y: 10, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
 const st = {
   id: null, life: 0, alive: false, hp: MAX_HP, sh: MAX_SHIELD, nades: NADES_START,
-  weapon: 'ar', ammo: freshAmmo(), reloading: false, reloadEnd: 0, nextShot: 0, lastShotTime: 0,
+  weapon: 'pistol', ammo: freshAmmo(), has: new Set(['pistol']), medkits: 1, healEnd: 0, reloading: false, reloadEnd: 0, nextShot: 0, lastShotTime: 0,
   yaw: 0, pitch: 0, firing: false, ads: false, thirdPerson: true, playing: false, rtt: 100,
   wasInWater: false, recoil: 0, shake: 0, dragging: false,
 };
@@ -350,6 +363,78 @@ function nearestVehicle() {
   return best;
 }
 
+// ---------- loot no chão ----------
+const LOOT_NAMES = { ar: 'Fuzil AR', smg: 'Submetralhadora', shotgun: 'Escopeta', sniper: 'Sniper', pistol: 'Pistola', medkit: 'Kit médico', armor: 'Colete (escudo)', ice: 'Gelo +2' };
+const LOOT_COLORS = { ar: 0x9b59ff, smg: 0x3fa9ff, shotgun: 0x3fa9ff, sniper: 0xffb02e, medkit: 0x4cff7a, armor: 0x3fd0ff, ice: 0xbfeaff };
+const lootItems = new Map();
+const ringGeo = new THREE.RingGeometry(0.45, 0.6, 28);
+const beamGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8, 1, true);
+function lootModel(type) {
+  const g = new THREE.Group();
+  const inner = new THREE.Group();
+  g.add(inner);
+  if (WEAPONS[type]) {
+    const gun = createGun(type);
+    gun.scale.setScalar(1.4);
+    gun.rotation.y = Math.PI / 2;
+    inner.add(gun);
+  } else if (type === 'medkit') {
+    inner.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.35), new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.4 })));
+    const red = new THREE.MeshBasicMaterial({ color: 0xe0302a });
+    const a = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.02), red); a.position.z = 0.18; inner.add(a);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.02), red); b.position.z = 0.18; inner.add(b);
+  } else if (type === 'armor') {
+    const m = new THREE.MeshStandardMaterial({ color: 0x2f6fe0, roughness: 0.6 });
+    inner.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.25, 4, 10), m));
+    inner.scale.set(1.2, 1, 0.6);
+  } else {
+    inner.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), iceMat));
+  }
+  inner.position.y = 0.55;
+  const col = LOOT_COLORS[type] || 0xffffff;
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.04;
+  g.add(ring);
+  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.25, depthWrite: false }));
+  beam.position.y = 1.1;
+  g.add(beam);
+  g.userData.inner = inner;
+  return g;
+}
+function addLoot(id, type, x, y, z) {
+  if (lootItems.has(id)) return;
+  const model = lootModel(type);
+  model.position.set(x, y, z);
+  scene.add(model);
+  lootItems.set(id, { id, type, x, y, z, model });
+}
+function removeLoot(id) {
+  const l = lootItems.get(id);
+  if (!l) return;
+  scene.remove(l.model);
+  lootItems.delete(id);
+}
+function nearestLoot() {
+  let best = null;
+  let bd = 2.4;
+  for (const l of lootItems.values()) {
+    const d = Math.hypot(l.x - me.x, l.z - me.z);
+    if (d < bd && Math.abs(l.y - me.y) < 2.2) { bd = d; best = l; }
+  }
+  return best;
+}
+function updateLoot(now) {
+  const t = now / 1000;
+  for (const l of lootItems.values()) {
+    const d2 = (l.x - me.x) ** 2 + (l.z - me.z) ** 2;
+    l.model.visible = d2 < 120 * 120;
+    if (!l.model.visible) continue;
+    l.model.userData.inner.rotation.y = t * 1.5;
+    l.model.userData.inner.position.y = 0.55 + Math.sin(t * 2 + l.id) * 0.08;
+  }
+}
+
 let hitTimer = null;
 let dmgTimer = null;
 function showHitmarker(head, kill, dmg) {
@@ -432,9 +517,11 @@ function updateHud() {
   ui.reloadtxt.classList.toggle('hidden', !st.reloading);
   ui.nadecount.textContent = `x${st.nades}`;
   $('icecount').textContent = `x${st.ice ?? ICE.charges}`;
+  $('medcount').textContent = `x${st.medkits}`;
   for (const el of ui.slots.children) {
     const k = el.dataset.w;
     el.classList.toggle('on', k === st.weapon);
+    el.classList.toggle('locked', !st.has.has(k));
     el.querySelector('.n').textContent = st.ammo[k].mag + st.ammo[k].res;
   }
 }
@@ -563,7 +650,8 @@ function onMessage(m) {
       st.yaw = m.yaw; st.pitch = 0;
       st.life = m.life; st.hp = m.hp; st.sh = m.sh; st.nades = m.nades; st.ice = m.ice; st.alive = true;
       drive.id = null;
-      st.ammo = freshAmmo(); st.reloading = false; st.nextShot = 0;
+      st.ammo = freshAmmo(); st.reloading = false; st.nextShot = 0; st.has = new Set(['pistol']); st.healEnd = 0;
+      if (st.weapon !== 'pistol') { st.weapon = 'pistol'; updateGunModels(); }
       ui.death.classList.add('hidden');
       updateHud();
       break;
@@ -612,6 +700,19 @@ function onMessage(m) {
     case 'ice': addIceWall(m.id, m.min, m.max); break;
     case 'icegone': removeIceWall(m.id); break;
     case 'icecount': st.ice = m.n; updateHud(); break;
+    case 'loot': for (const [id, type, x, y, z] of m.list) addLoot(id, type, x, y, z); break;
+    case 'lootset':
+      if (m.on) addLoot(m.id, m.type, ...m.p);
+      else removeLoot(m.id);
+      break;
+    case 'picked': toast(`+ ${LOOT_NAMES[m.type] || m.type}`, 1200); sfx.playReload(); break;
+    case 'inv':
+      st.has = new Set(m.has); st.medkits = m.med; st.ice = m.ice;
+      if (!st.reloading && performance.now() - st.lastShotTime > 400) st.ammo = m.a;
+      updateHud();
+      break;
+    case 'hp': st.hp = m.hp; updateHud(); break;
+    case 'healing': st.healEnd = performance.now() + m.ms; toast('CURANDO…', m.ms); break;
     case 'entered': {
       const v = vehicles.get(m.id);
       drive.id = m.id;
@@ -758,13 +859,14 @@ window.addEventListener('blur', () => {
 canvas.addEventListener('wheel', (e) => {
   if (!st.playing) return;
   e.preventDefault();
-  const i = WEAPON_ORDER.indexOf(st.weapon);
+  const owned = WEAPON_ORDER.filter((k) => st.has.has(k));
+  const i = owned.indexOf(st.weapon);
   const n = WEAPON_ORDER.length;
-  switchWeapon(WEAPON_ORDER[(i + (e.deltaY > 0 ? 1 : -1) + n) % n]);
+  switchWeapon(owned[(i + (e.deltaY > 0 ? 1 : -1) + owned.length) % owned.length]);
 }, { passive: false });
 
 function switchWeapon(w) {
-  if (w === st.weapon || !WEAPONS[w]) return;
+  if (w === st.weapon || !WEAPONS[w] || !st.has.has(w)) return;
   st.weapon = w;
   st.reloading = false;
   st.ads = false;
@@ -786,6 +888,8 @@ document.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   const slot = { Digit1: 'ar', Digit2: 'smg', Digit3: 'shotgun', Digit4: 'sniper', Digit5: 'pistol' }[e.code];
   if (slot) switchWeapon(slot);
+  if (e.code === 'KeyE') { const l = nearestLoot(); if (l) send({ t: 'pick', id: l.id }); }
+  if (e.code === 'KeyH' && st.medkits > 0 && st.hp < MAX_HP) send({ t: 'heal' });
   if (e.code === 'KeyR') startReload(performance.now());
   if (e.code === 'KeyV') st.thirdPerson = !st.thirdPerson;
   if (e.code === 'KeyG') throwNade();
@@ -991,8 +1095,11 @@ function updateDriving(dt, now) {
   drive.speed = Math.max(-6, Math.min(V.maxSpeed, drive.speed));
   const turnRate = (drive.type === 'moto' ? 2.4 : 1.8) * Math.min(1, Math.abs(drive.speed) / 6);
   drive.yaw += steer * turnRate * Math.sign(drive.speed || 1) * dt;
-  drive.vx = -Math.sin(drive.yaw) * drive.speed;
-  drive.vz = -Math.cos(drive.yaw) * drive.speed;
+  const grip = Math.min(1, (drive.type === 'moto' ? 9 : 5.5) * dt * (keys.Space ? 0.35 : 1));
+  drive.vx += (-Math.sin(drive.yaw) * drive.speed - drive.vx) * grip;
+  drive.vz += (-Math.cos(drive.yaw) * drive.speed - drive.vz) * grip;
+  drive.steer = steer;
+  drive.accel = thr;
   drive.vy -= 24 * dt;
   const before = Math.hypot(drive.vx, drive.vz);
   moveCharacter(world, drive, dt, V);
@@ -1032,12 +1139,30 @@ function updateVehicles(dt, now) {
     const sp = v.last ? Math.hypot(x - v.last.x, z - v.last.z) / Math.max(dt, 1e-3) : 0;
     v.last = { x, z };
     v.model.position.set(x, y, z);
-    v.model.rotation.y = yaw;
+    // inclinação: rampa do terreno + rolagem na curva + "empinada" ao acelerar
+    const L = v.type === 'car' ? 1.4 : 0.75;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const onTerrain = Math.abs(y - world.height(x, z)) < 0.3;
+    const slope = onTerrain ? Math.atan2(world.height(x + fx * L, z + fz * L) - world.height(x - fx * L, z - fz * L), 2 * L) : 0;
+    const mine = drive.id === v.id;
+    const steer = mine ? drive.steer || 0 : 0;
+    const accel = mine ? drive.accel || 0 : 0;
+    const spd = Math.min(1, sp / 20);
+    const rollT = v.type === 'moto' ? steer * spd * 0.45 : -steer * spd * 0.06;
+    const pitchT = slope + accel * spd * (v.type === 'car' ? 0.03 : 0.06);
+    v.tiltX = (v.tiltX || 0) + (pitchT - (v.tiltX || 0)) * Math.min(1, dt * 6);
+    v.tiltZ = (v.tiltZ || 0) + (rollT - (v.tiltZ || 0)) * Math.min(1, dt * 6);
+    v.model.rotation.set(v.tiltX, yaw, v.tiltZ, 'YXZ');
     spinWheels(v.model, sp, dt);
+    if (mine && v.type === 'moto') {
+      myChar.rotation.set(v.tiltX, yaw, v.tiltZ, 'YXZ');
+    }
   }
   // aviso para entrar
   const near = !drive.id && st.alive ? nearestVehicle() : null;
-  if (near) toast(`F — dirigir ${VEHICLES[near.type].name}`, 300);
+  const nl = !drive.id && st.alive ? nearestLoot() : null;
+  if (nl) toast(`E — pegar ${LOOT_NAMES[nl.type]}`, 300);
+  else if (near) toast(`F — dirigir ${VEHICLES[near.type].name}`, 300);
 }
 
 const _eye = new THREE.Vector3();
@@ -1086,12 +1211,12 @@ function updateCamera(dt, now) {
   ch[3].style.transform = `translateX(${gap - 6}px)`;
 
   // meu personagem
-  myChar.position.set(me.x, me.y + (driving ? 0.35 : 0), me.z);
+  myChar.position.set(me.x, me.y + (driving ? 0.05 : 0), me.z);
   myChar.rotation.y = driving ? drive.yaw : st.yaw;
   const sinY = Math.sin(st.yaw), cosY = Math.cos(st.yaw);
   const fwd = -me.vx * sinY - me.vz * cosY;
   const sideV = me.vx * cosY - me.vz * sinY;
-  animateCharacter(myChar, dt, fwd, sideV, st.pitch, !me.onGround && me.y + 0.9 >= WATER_LEVEL, st.alive);
+  animateCharacter(myChar, dt, driving ? 0 : fwd, driving ? 0 : sideV, st.pitch, !driving && !me.onGround && me.y + 0.9 >= WATER_LEVEL, st.alive, driving);
 
   // viewmodel
   const sp = Math.hypot(me.vx, me.vz);
@@ -1126,7 +1251,12 @@ function updateRemotes(dt, now) {
     const s = remoteStateAt(r, rt);
     if (!s) { r.model.visible = false; continue; }
     let inCar = false;
-    for (const v of vehicles.values()) if (v.driver === r.id && v.type === 'car') inCar = true;
+    let onMoto = false;
+    for (const v of vehicles.values()) {
+      if (v.driver !== r.id) continue;
+      if (v.type === 'car') inCar = true;
+      else onMoto = true;
+    }
     r.model.visible = !inCar;
     r.model.position.set(s.x, s.y, s.z);
     r.model.rotation.y = s.yaw;
@@ -1141,7 +1271,7 @@ function updateRemotes(dt, now) {
     }
     r.lastPos = { x: s.x, z: s.z };
     setCharacterWeapon(r.model, s.w);
-    animateCharacter(r.model, dt, fwd, side, s.pitch, false, s.alive);
+    animateCharacter(r.model, dt, fwd, side, s.pitch, false, s.alive, onMoto);
     if (r.tag) r.tag.visible = s.alive;
   }
 }
@@ -1165,7 +1295,7 @@ function autoQuality(dt) {
   qFrames = 0;
   if (fps < 40 && quality > 0) {
     quality--;
-    if (quality === 1) renderer.setPixelRatio(1);
+    if (quality === 1) { renderer.setPixelRatio(1); useComposer = false; }
     if (quality === 0) {
       renderer.setPixelRatio(0.75);
       sun.shadow.mapSize.set(1024, 1024);
@@ -1176,6 +1306,7 @@ function autoQuality(dt) {
       camera.updateProjectionMatrix();
     }
     renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
   }
 }
 
@@ -1202,6 +1333,7 @@ function frame() {
     updateEffects(rawDt);
     updatePools(rawDt);
     updateVehicles(dt, now);
+    updateLoot(now);
     boomLight.intensity = Math.max(0, boomLight.intensity - rawDt * 160);
     autoQuality(rawDt);
     drawMinimap(now);
@@ -1224,7 +1356,8 @@ function frame() {
     sun.position.set(-40, 560, -60);
     sun.target.position.set(0, 500, 0);
   }
-  renderer.render(scene, camera);
+  if (useComposer) composer.render();
+  else renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
 

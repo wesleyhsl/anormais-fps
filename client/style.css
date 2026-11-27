@@ -88,3 +88,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b2a3a; fon
 #menu button:disabled { opacity: .6; cursor: wait; }
 #status { min-height: 1.2em; color: #ffe08a; }
 .controls { font-size: 13px; opacity: .85; line-height: 1.7; margin-top: 8px; }
+
+.slot.locked { opacity: .3; }
+/* mira estilo battle royale: anel + ponto + marcas que abrem com o espalhamento */
+#crosshair::before { content: ''; position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; border: 2px solid rgba(255, 255, 255, .85); border-radius: 50%; box-shadow: 0 0 2px #000, inset 0 0 2px #000; }
+#crosshair::after { content: ''; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; background: #ff4040; border-radius: 50%; box-shadow: 0 0 2px #000; }
+#crosshair i:nth-child(1) { height: 6px; top: -20px; }
+#crosshair i:nth-child(2) { height: 6px; top: 14px; }
+#crosshair i:nth-child(3) { width: 6px; left: -20px; }
+#crosshair i:nth-child(4) { width: 6px; left: 14px; }

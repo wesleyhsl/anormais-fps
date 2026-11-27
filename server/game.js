@@ -29,7 +29,8 @@ function normalize(d) {
 }
 
 export class Game {
-  constructor({ seed = 1337, bots = 6, maxPlayers = 16, rng = Math.random } = {}) {
+  constructor({ seed = 1337, bots = 6, maxPlayers = 16, rng = Math.random, startWeapons = ['pistol'] } = {}) {
+    this.startWeapons = startWeapons;
     this.world = createWorld(seed);
     this.seed = seed;
     this.entities = new Map();
@@ -43,6 +44,7 @@ export class Game {
     this.metaDirty = true;
     this.walls = new Map();
     this.nextWall = 1;
+    this.loot = this.world.lootSpots.map((s, i) => ({ id: i + 1, type: s.type, x: s.x, y: s.y, z: s.z, on: true, back: 0 }));
     this.vehicles = this.world.vehicleSpots.map((s, i) => ({ id: i + 1, type: s.type, x: s.x, y: s.y, z: s.z, yaw: s.yaw, driver: null }));
   }
 
@@ -65,6 +67,46 @@ export class Game {
     if (!this.walls.delete(id)) return;
     this.world.removeDyn('ice' + id);
     this.broadcast({ t: 'icegone', id });
+  }
+
+  // ---------- loot e cura ----------
+  _inv(e) {
+    e.send({ t: 'inv', has: Object.keys(e.has), med: e.medkits, ice: e.ice, a: e.ammo });
+  }
+
+  _onPick(e, m, now) {
+    if (!e.alive || e.vehicle) return;
+    const it = this.loot.find((l) => l.id === m.id);
+    if (!it || !it.on) return;
+    if (Math.hypot(it.x - e.x, it.z - e.z) > 2.6 || Math.abs(it.y - e.y) > 2.5) return;
+    const t = it.type;
+    if (WEAPONS[t]) {
+      if (e.has[t]) e.ammo[t].res = Math.min(WEAPONS[t].reserve * 2, e.ammo[t].res + WEAPONS[t].mag * 2);
+      else { e.has[t] = true; e.ammo[t] = { mag: WEAPONS[t].mag, res: WEAPONS[t].reserve }; }
+    } else if (t === 'medkit') {
+      if (e.medkits >= 5) return;
+      e.medkits++;
+    } else if (t === 'armor') {
+      if (e.sh >= MAX_SHIELD) return;
+      e.sh = MAX_SHIELD;
+      e.send({ t: 'sh', sh: e.sh, regen: 0 });
+    } else if (t === 'ice') {
+      e.ice = Math.min(ICE.charges + 3, e.ice + 2);
+    }
+    it.on = false;
+    it.back = now + 45000;
+    this.broadcast({ t: 'lootset', id: it.id, on: 0 });
+    e.send({ t: 'picked', type: t });
+    this._inv(e);
+  }
+
+  _onHeal(e, now) {
+    if (!e.alive || e.medkits <= 0 || e.hp >= MAX_HP || e.healUntil > now) return;
+    e.medkits--;
+    e.healUntil = now + 3000;
+    e.healLeft = 60;
+    e.send({ t: 'healing', ms: 3000 });
+    this._inv(e);
   }
 
   // ---------- veículos ----------
@@ -96,7 +138,7 @@ export class Game {
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true,
       yaw: 0, pitch: 0, hp: MAX_HP, sh: MAX_SHIELD, alive: false, kills: 0, deaths: 0,
       weapon: 'ar', ammo: freshAmmo(), reloadUntil: 0, reloading: false, nextShot: 0,
-      nades: NADES_START, nextNade: 0, lastDamage: 0, lastShSend: 0, ice: ICE.charges, vehicle: null,
+      nades: NADES_START, nextNade: 0, lastDamage: 0, lastShSend: 0, ice: ICE.charges, vehicle: null, has: {}, medkits: 1, healUntil: 0, healLeft: 0,
       history: [], respawnAt: 0, rtt: 100, life: 0, lastValid: null, corrections: 0,
       ai: bot ? { target: null, retarget: 0, seenAt: 0, enemy: null, strafe: 1, strafeT: 0, stuck: 0, lastPos: null } : null,
     };
@@ -115,6 +157,7 @@ export class Game {
     if (this.humanCount() >= this.maxPlayers) return null;
     const e = this._newEntity(sanitizeName(name), false, send);
     e.send({ t: 'welcome', id: e.id, seed: this.seed, v: PROTOCOL_VERSION });
+    e.send({ t: 'loot', list: this.loot.filter((l) => l.on).map((l) => [l.id, l.type, round2(l.x), round2(l.y), round2(l.z)]) });
     for (const w of this.walls.values()) e.send({ t: 'ice', id: w.id, min: w.box.min.map(round2), max: w.box.max.map(round2) });
     this.spawn(e, now);
     this.balanceBots(now);
@@ -174,6 +217,12 @@ export class Game {
     const s = this.pickSpawn();
     e.x = s.x; e.y = s.y; e.z = s.z;
     e.ice = ICE.charges;
+    e.medkits = 1;
+    e.healUntil = 0;
+    e.has = {};
+    if (e.bot) e.has[e.weapon] = true;
+    else for (const w of this.startWeapons) e.has[w] = true;
+    if (!e.bot) e.weapon = this.startWeapons.includes(e.weapon) ? e.weapon : this.startWeapons[0];
     e.vx = e.vy = e.vz = 0;
     e.hp = MAX_HP;
     e.sh = MAX_SHIELD;
@@ -189,6 +238,7 @@ export class Game {
     e.yaw = this.rng() * Math.PI * 2;
     e.send({ t: 'spawn', x: e.x, y: e.y, z: e.z, yaw: e.yaw, life: e.life, hp: e.hp, sh: e.sh, nades: e.nades, ice: e.ice });
     e.send({ t: 'ammo', a: e.ammo });
+    this._inv(e);
   }
 
   _pushHistory(e, now) {
@@ -223,6 +273,8 @@ export class Game {
       case 'ice': return this._onIce(e, msg, now);
       case 'enter': return this._onEnter(e, msg);
       case 'exit': return this._exitVehicle(e);
+      case 'pick': return this._onPick(e, msg, now);
+      case 'heal': return this._onHeal(e, now);
       case 'ping':
         if (Number.isFinite(msg.rtt)) e.rtt = Math.max(0, Math.min(1000, msg.rtt));
         e.send({ t: 'pong', c: msg.c });
@@ -237,7 +289,7 @@ export class Game {
   }
 
   _setWeapon(e, w) {
-    if (typeof w === 'string' && Object.hasOwn(WEAPONS, w) && w !== e.weapon) {
+    if (typeof w === 'string' && Object.hasOwn(WEAPONS, w) && w !== e.weapon && e.has[w]) {
       e.weapon = w;
       e.reloading = false;
     }
@@ -283,6 +335,7 @@ export class Game {
     if (!e.alive) return;
     if (typeof m.w !== 'string' || !Object.hasOwn(WEAPONS, m.w)) return;
     const W = WEAPONS[m.w];
+    if (!e.has[m.w]) return; // não tem essa arma
     const o = m.o;
     if (!Array.isArray(o) || o.length !== 3 || !o.every(Number.isFinite)) return;
     let dirs;
@@ -351,7 +404,7 @@ export class Game {
     }
     this.broadcast({ t: 'shot', id: e.id, o: o.map(round2), e: ends, w: e.weapon, hit: dmgBy.size ? 1 : 0 }, e.id);
     e.send({ t: 'ammo', a: e.ammo });
-    for (const [v, r] of dmgBy) this.damage(v, r.dmg, e, r.head, now, e.weapon);
+    for (const [v, r] of dmgBy) this.damage(v, e.bot ? Math.round(r.dmg * 0.55) : r.dmg, e, r.head, now, e.weapon);
     if (a.mag === 0 && e.bot) this._startReload(e, now);
     return { victim: firstVictim ? firstVictim.id : null, head: firstHead, total: [...dmgBy.values()].reduce((s, r) => s + r.dmg, 0) };
   }
@@ -448,6 +501,21 @@ export class Game {
       if (e.bot) this._botThink(e, now, dt);
     }
     for (const w of [...this.walls.values()]) if (now >= w.until) this._removeWall(w.id);
+    for (const l of this.loot) {
+      if (!l.on && now >= l.back) {
+        l.on = true;
+        this.broadcast({ t: 'lootset', id: l.id, on: 1, type: l.type, p: [round2(l.x), round2(l.y), round2(l.z)] });
+      }
+    }
+    for (const e of this.entities.values()) {
+      if (e.alive && e.healUntil && e.healLeft > 0) {
+        const amt = Math.min(e.healLeft, 20 * dt, MAX_HP - e.hp);
+        e.hp += amt;
+        e.healLeft -= amt;
+        if (now >= e.healUntil || e.hp >= MAX_HP) { e.healLeft = 0; e.healUntil = 0; e.hp = Math.round(e.hp); }
+        e.send({ t: 'hp', hp: Math.round(e.hp) });
+      }
+    }
     for (const n of [...this.nades.values()]) {
       stepNade(this.world, n, dt);
       if (now >= n.explodeAt) this.explode(n, now);
@@ -527,8 +595,10 @@ export class Game {
       wishX = -fz * ai.strafe + fx * approach;
       wishZ = fx * ai.strafe + fz * approach;
       speed = 4.5;
-      if (now - ai.seenAt > 550 && dist < W.range * 0.8) {
-        const err = 0.03 + dist * 0.0006;
+      // reação lenta, rajadas curtas com pausa, mira imprecisa
+      const burst = (now + b.id * 337) % 1600 < 650;
+      if (now - ai.seenAt > 1100 && burst && dist < W.range * 0.7) {
+        const err = 0.055 + dist * 0.0015;
         const o = [b.x, b.y + PLAYER.eye, b.z];
         const n = W.pellets || 1;
         const dirs = [];

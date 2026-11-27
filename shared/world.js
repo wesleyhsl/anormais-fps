@@ -703,7 +703,25 @@ export function createWorld(seed = 1337) {
     vehicleSpots.push({ type: vehicleSpots.length % 2 ? 'moto' : 'car', x, y: height(x, z), z, yaw });
   }
 
-  return { seed, heights, height, boxes, buildings, props, roads, spawns, queryBoxes, foot, addDyn, removeDyn, vehicleSpots };
+  // ---------- loot (dentro das casas e espalhado) ----------
+  const lootSpots = [];
+  const lrng = mulberry32(seed ^ 0x6b43a9b5);
+  const LOOT_TABLE = ['ar', 'smg', 'shotgun', 'sniper', 'medkit', 'medkit', 'armor', 'ice', 'ar', 'smg', 'shotgun', 'medkit'];
+  const pickLoot = () => LOOT_TABLE[Math.floor(lrng() * LOOT_TABLE.length)];
+  for (const b of buildings) {
+    if (!['shop', 'modern', 'wood', 'temple'].includes(b.type)) continue;
+    const n = b.type === 'temple' ? 4 : 1 + Math.floor(lrng() * 2);
+    for (let k = 0; k < n; k++) {
+      const x = b.cx + (lrng() - 0.5) * (b.w - 2.5);
+      const z = b.cz + (lrng() - 0.5) * (b.d - 2.5);
+      lootSpots.push({ type: pickLoot(), x, y: b.base + 0.05, z });
+    }
+  }
+  for (const s of spawns) {
+    if (lrng() < 0.45) lootSpots.push({ type: pickLoot(), x: s.x + 1.5, y: s.y, z: s.z });
+  }
+
+  return { seed, heights, height, boxes, buildings, props, roads, spawns, queryBoxes, foot, addDyn, removeDyn, vehicleSpots, lootSpots };
 }
 
 export const VEHICLES = {

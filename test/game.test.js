@@ -5,7 +5,7 @@ import { PLAYER, NADE } from '../shared/world.js';
 import { WEAPONS, MAX_HP, MAX_SHIELD, RESPAWN_MS, SHIELD_DELAY } from '../shared/weapons.js';
 
 function mkGame(bots = 0) {
-  return new Game({ seed: 1337, bots, rng: () => 0.42 });
+  return new Game({ seed: 1337, bots, rng: () => 0.42, startWeapons: ['ar', 'smg', 'shotgun', 'sniper', 'pistol'] });
 }
 function collector() {
   const msgs = [];
@@ -370,4 +370,51 @@ test('veículos: entrar perto, velocidade maior aceita, sair, morrer libera', ()
   g.damage(a, 999, b, false, 2300);
   assert.equal(v.driver, null, 'morte libera o veículo');
   assert.ok(Array.isArray(g.snapshot().v));
+});
+
+test('loot: começa só com pistola, pega arma/kit no chão, cura, não pega de longe', () => {
+  const g = new Game({ seed: 1337, bots: 0, rng: () => 0.42 });
+  const s = collector();
+  const a = g.addPlayer('A', s, 0);
+  assert.deepEqual(Object.keys(a.has), ['pistol']);
+  assert.ok(g.loot.length >= 40, `loot ${g.loot.length}`);
+  // sem a arma, tiro de AR é ignorado
+  const o = [a.x, a.y + PLAYER.eye, a.z];
+  g.handle(a.id, { t: 'shoot', o, d: [0, 0, -1], w: 'ar' }, 100);
+  assert.equal(a.ammo.ar.mag, WEAPONS.ar.mag);
+  const gun = g.loot.find((l) => l.type === 'shotgun');
+  place(a, gun.x + 20, gun.y, gun.z, 0);
+  g.handle(a.id, { t: 'pick', id: gun.id }, 200);
+  assert.ok(!a.has.shotgun, 'pegou de longe');
+  place(a, gun.x + 1, gun.y, gun.z, 0);
+  g.handle(a.id, { t: 'pick', id: gun.id }, 300);
+  assert.ok(a.has.shotgun);
+  assert.equal(gun.on, false);
+  g.handle(a.id, { t: 'pick', id: gun.id }, 400);
+  assert.equal(s.of('picked').length, 1, 'pegou duas vezes');
+  // volta depois
+  g.tick(300 + 45001, 0.05);
+  assert.equal(gun.on, true);
+  // cura
+  a.hp = 30;
+  g.handle(a.id, { t: 'heal' }, 50000);
+  assert.equal(a.medkits, 0);
+  let t = 50000;
+  for (let i = 0; i < 70; i++) { t += 50; g.tick(t, 0.05); }
+  assert.equal(a.hp, 90);
+  g.handle(a.id, { t: 'heal' }, t);
+  assert.equal(a.hp, 90, 'curou sem kit');
+});
+
+test('bots: dano reduzido', () => {
+  const g = mkGame();
+  const b = g.addPlayer('A', collector(), 0);
+  const bot = g._newEntity('Bot X', true);
+  g.spawn(bot, 0);
+  bot.weapon = 'ar'; bot.has.ar = true;
+  face(g, bot, b, 0);
+  b.sh = 0;
+  const { o, d } = aim(bot, b);
+  g.fire(bot, o, [d], 100);
+  assert.equal(b.hp, MAX_HP - Math.round(WEAPONS.ar.damage * 0.55));
 });
