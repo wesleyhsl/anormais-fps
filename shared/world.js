@@ -706,7 +706,7 @@ export function createWorld(seed = 1337) {
   // ---------- loot (dentro das casas e espalhado) ----------
   const lootSpots = [];
   const lrng = mulberry32(seed ^ 0x6b43a9b5);
-  const LOOT_TABLE = ['ar', 'smg', 'shotgun', 'sniper', 'medkit', 'medkit', 'armor', 'ice', 'ar', 'smg', 'shotgun', 'medkit'];
+  const LOOT_TABLE = ['ar', 'smg', 'shotgun', 'sniper', 'medkit', 'medkit', 'armor', 'ice', 'ar', 'smg', 'shotgun', 'medkit', 'revolver', 'dmr', 'revolver'];
   const pickLoot = () => LOOT_TABLE[Math.floor(lrng() * LOOT_TABLE.length)];
   for (const b of buildings) {
     if (!['shop', 'modern', 'wood', 'temple'].includes(b.type)) continue;

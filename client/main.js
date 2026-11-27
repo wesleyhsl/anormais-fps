@@ -363,9 +363,52 @@ function nearestVehicle() {
   return best;
 }
 
+// ---------- suprimento aéreo ----------
+const drops = new Map();
+function makeCrate() {
+  const g = new THREE.Group();
+  const crate = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x3f6fb5, roughness: 0.6 });
+  const band = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.4, metalness: 0.3 });
+  crate.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 1.4), wood));
+  for (const y of [-0.35, 0.35]) crate.add(new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 1.45), band));
+  crate.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 1.45), band));
+  crate.children.forEach((m) => { m.castShadow = true; });
+  crate.position.y = 0.5;
+  g.add(crate);
+  const chute = new THREE.Group();
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.2),
+    new THREE.MeshStandardMaterial({ color: 0xff6a3d, roughness: 0.8, side: THREE.DoubleSide }));
+  canopy.position.y = 5.5;
+  chute.add(canopy);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff });
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    chute.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(a) * 2.4, 5.6, Math.sin(a) * 2.4)]), lineMat));
+  }
+  g.add(chute);
+  // coluna de fumaça vermelha
+  const smoke = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.4, 40, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.25, depthWrite: false }));
+  smoke.position.y = 20;
+  g.add(smoke);
+  g.userData = { chute, smoke };
+  return g;
+}
+function updateDrops(now) {
+  for (const [id, d] of drops) {
+    const k = Math.min(1, (now - d.start) / d.ms);
+    d.model.position.set(d.x, d.y + (1 - k) * 90, d.z);
+    d.model.userData.chute.visible = k < 1;
+    d.model.userData.smoke.visible = k >= 1;
+    d.model.rotation.y = (1 - k) * 4;
+    if (k >= 1 && now - d.start - d.ms > 60000) { scene.remove(d.model); drops.delete(id); }
+  }
+}
+
 // ---------- loot no chão ----------
-const LOOT_NAMES = { ar: 'Fuzil AR', smg: 'Submetralhadora', shotgun: 'Escopeta', sniper: 'Sniper', pistol: 'Pistola', medkit: 'Kit médico', armor: 'Colete (escudo)', ice: 'Gelo +2' };
-const LOOT_COLORS = { ar: 0x9b59ff, smg: 0x3fa9ff, shotgun: 0x3fa9ff, sniper: 0xffb02e, medkit: 0x4cff7a, armor: 0x3fd0ff, ice: 0xbfeaff };
+const LOOT_NAMES = { ar: 'Fuzil AR', smg: 'Submetralhadora', shotgun: 'Escopeta', sniper: 'Sniper', pistol: 'Pistola', lmg: 'Metralhadora', dmr: 'Rifle DMR', revolver: 'Revólver', medkit: 'Kit médico', armor: 'Colete (escudo)', ice: 'Gelo +2' };
+const LOOT_COLORS = { lmg: 0xffb02e, dmr: 0x9b59ff, revolver: 0x3fa9ff, ar: 0x9b59ff, smg: 0x3fa9ff, shotgun: 0x3fa9ff, sniper: 0xffb02e, medkit: 0x4cff7a, armor: 0x3fd0ff, ice: 0xbfeaff };
 const lootItems = new Map();
 const ringGeo = new THREE.RingGeometry(0.45, 0.6, 28);
 const beamGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8, 1, true);
@@ -491,6 +534,9 @@ const ICONS = {
   shotgun: 'M2 11h40l2-2h14v4H44l-4 2H24l-2 6h-6l1-6H8l-6 4z',
   sniper: 'M0 11h20V8h14v3h26v3H34l-2 2v5h-4l-2-5h-6l-3 7h-6l2-7H4l-4 3z',
   pistol: 'M14 7h32v6H32l-2 2v9h-7l1-9h-4l-2-2h-4z',
+  lmg: 'M0 10h40V7h8v3h12v4H44l-2 2-8 6h-6l2-8h-6l-2 8h-6l1-8H6l-6 3z',
+  dmr: 'M0 11h22V7h12v4h26v3H34l-2 2v6h-5l-2-6h-5l-3 6h-6l2-6H4l-4 3z',
+  revolver: 'M8 8h36v5H30v3l-1 8h-7l1-8h-5l-4-2-6 0z',
 };
 
 function buildSlots() {
@@ -565,6 +611,14 @@ function drawMinimap(now) {
     g.beginPath();
     g.arc((s.x - me.x) / GRID_RES, (s.z - me.z) / GRID_RES, 3 / scale * 1.4, 0, Math.PI * 2);
     g.fill();
+  }
+  for (const d of drops.values()) {
+    g.fillStyle = '#ffcc33';
+    g.strokeStyle = '#000';
+    g.lineWidth = 0.4;
+    const s = 6 / scale;
+    g.fillRect((d.x - me.x) / GRID_RES - s / 2, (d.z - me.z) / GRID_RES - s / 2, s, s);
+    g.strokeRect((d.x - me.x) / GRID_RES - s / 2, (d.z - me.z) / GRID_RES - s / 2, s, s);
   }
   g.restore();
   // eu (seta no centro)
@@ -700,6 +754,16 @@ function onMessage(m) {
     case 'ice': addIceWall(m.id, m.min, m.max); break;
     case 'icegone': removeIceWall(m.id); break;
     case 'icecount': st.ice = m.n; updateHud(); break;
+    case 'drop': {
+      const model = makeCrate();
+      scene.add(model);
+      drops.set(m.id, { x: m.p[0], y: m.p[1], z: m.p[2], start: now, ms: m.ms, model });
+      const dist = Math.round(Math.hypot(m.p[0] - me.x, m.p[2] - me.z));
+      toast(`📦 SUPRIMENTO CAINDO a ${dist} m — veja no minimapa!`, 4000);
+      sfx.playShield();
+      break;
+    }
+    case 'droplanded': sfx.playBoom(0.15); break;
     case 'loot': for (const [id, type, x, y, z] of m.list) addLoot(id, type, x, y, z); break;
     case 'lootset':
       if (m.on) addLoot(m.id, m.type, ...m.p);
@@ -886,7 +950,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.repeat) { keys[e.code] = true; return; }
   keys[e.code] = true;
-  const slot = { Digit1: 'ar', Digit2: 'smg', Digit3: 'shotgun', Digit4: 'sniper', Digit5: 'pistol' }[e.code];
+  const slot = { Digit1: 'ar', Digit2: 'smg', Digit3: 'shotgun', Digit4: 'sniper', Digit5: 'pistol', Digit6: 'lmg', Digit7: 'dmr', Digit8: 'revolver' }[e.code];
   if (slot) switchWeapon(slot);
   if (e.code === 'KeyE') { const l = nearestLoot(); if (l) send({ t: 'pick', id: l.id }); }
   if (e.code === 'KeyH' && st.medkits > 0 && st.hp < MAX_HP) send({ t: 'heal' });
@@ -1334,6 +1398,7 @@ function frame() {
     updatePools(rawDt);
     updateVehicles(dt, now);
     updateLoot(now);
+    updateDrops(now);
     boomLight.intensity = Math.max(0, boomLight.intensity - rawDt * 160);
     autoQuality(rawDt);
     drawMinimap(now);

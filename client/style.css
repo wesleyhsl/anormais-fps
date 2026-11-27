@@ -57,9 +57,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b2a3a; fon
 #weaponname { font-size: 15px; font-weight: 700; text-shadow: 0 1px 2px #000; }
 #reloadtxt { font-size: 14px; color: #ffcc33; font-weight: 800; }
 #slots { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
-.slot { width: 74px; height: 52px; background: rgba(10, 20, 30, .6); border: 2px solid rgba(255, 255, 255, .25); border-radius: 6px; position: relative; display: flex; align-items: center; justify-content: center; }
+.slot { width: 56px; height: 46px; background: rgba(10, 20, 30, .6); border: 2px solid rgba(255, 255, 255, .25); border-radius: 6px; position: relative; display: flex; align-items: center; justify-content: center; }
 .slot.on { border-color: #ffcc33; background: rgba(60, 40, 10, .7); }
-.slot svg { width: 60px; height: 26px; fill: #e8e8e8; }
+.slot svg { width: 48px; height: 22px; fill: #e8e8e8; }
 .slot.on svg { fill: #ffcc33; }
 .slot .k { position: absolute; left: 4px; top: 1px; font-size: 10px; opacity: .8; }
 .slot .n { position: absolute; right: 4px; bottom: 1px; font-size: 11px; font-weight: 800; }

@@ -29,7 +29,25 @@ export const WEAPONS = {
   },
 };
 
-export const WEAPON_ORDER = ['ar', 'smg', 'shotgun', 'sniper', 'pistol'];
+Object.assign(WEAPONS, {
+  lmg: {
+    name: 'Metralhadora', short: 'LMG', slot: 6,
+    damage: 22, headMult: 2.5, interval: 90, mag: 80, reserve: 160, reload: 4000,
+    auto: true, range: 220, spread: 0.014, moveSpread: 0.045, adsFov: 55, recoil: 0.009,
+  },
+  dmr: {
+    name: 'Rifle DMR', short: 'DMR', slot: 7,
+    damage: 48, headMult: 2.3, interval: 320, mag: 10, reserve: 40, reload: 2300,
+    auto: false, range: 320, spread: 0.002, moveSpread: 0.03, adsFov: 35, recoil: 0.03,
+  },
+  revolver: {
+    name: 'Revólver', short: 'REV', slot: 8,
+    damage: 52, headMult: 2.2, interval: 550, mag: 6, reserve: 30, reload: 2200,
+    auto: false, range: 120, spread: 0.006, moveSpread: 0.015, adsFov: 60, recoil: 0.06,
+  },
+});
+
+export const WEAPON_ORDER = ['ar', 'smg', 'shotgun', 'sniper', 'pistol', 'lmg', 'dmr', 'revolver'];
 
 export function freshAmmo() {
   const a = {};

@@ -200,6 +200,7 @@ function lanternBall(B, Gl, x, y, z, s = 1) {
 }
 
 function decorateShell(B, Gl, b) {
+  furnish(B, Gl, b);
   const { cx, cz, w, d, h, base } = b;
   const yt = base + h;
   const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
@@ -292,6 +293,7 @@ function openingFrames(B, b, color, lattice) {
 }
 
 function decorateModern(B, Gl, b) {
+  furnish(B, Gl, b);
   const { cx, cz, w, d, h, base } = b;
   const yt = base + h;
   const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
@@ -322,6 +324,7 @@ function decorateModern(B, Gl, b) {
 }
 
 function decorateWood(B, Gl, b) {
+  furnish(B, Gl, b);
   const { cx, cz, w, d, h, base } = b;
   const yt = base + h;
   openingFrames(B, b, 0x5a3a22, true);
@@ -347,6 +350,54 @@ function ring(B, cx, cz, w, d, y, hgt, t, color) {
   B.add(G.box(), mtx(cx, y, cz + d / 2 + t / 2, w + 2 * t, hgt, t), color);
   B.add(G.box(), mtx(cx - w / 2 - t / 2, y, cz, t, hgt, d), color);
   B.add(G.box(), mtx(cx + w / 2 + t / 2, y, cz, t, hgt, d), color);
+}
+
+// ---------- móveis (só visual) ----------
+function furnish(B, Gl, b) {
+  const r = mulberry32(Math.floor(b.cx * 131 + b.cz * 977) | 0);
+  const t = 0.3;
+  const ix0 = b.cx - b.w / 2 + t, ix1 = b.cx + b.w / 2 - t;
+  const iz0 = b.cz - b.d / 2 + t, iz1 = b.cz + b.d / 2 - t;
+  const y = b.base;
+  const back = { n: 's', s: 'n', e: 'w', w: 'e' }[b.door];
+  const WOOD = [0x8a5a33, 0x6e4a2c, 0xb08050][Math.floor(r() * 3)];
+  const FAB = [0xc8323c, 0x2f6fe0, 0x3faf6f, 0xe0a020, 0x8a4fff][Math.floor(r() * 5)];
+  // tapete
+  B.add(G.box(), mtx(b.cx, y + 0.01, b.cz, (ix1 - ix0) * 0.45, 0.02, (iz1 - iz0) * 0.45), FAB);
+  // mesa com 2 cadeiras
+  const tx = b.cx + (r() - 0.5) * (b.w * 0.25), tz = b.cz + (r() - 0.5) * (b.d * 0.25);
+  B.add(G.box(), mtx(tx, y + 0.75, tz, 1.3, 0.07, 0.8), WOOD);
+  for (const [a, c] of [[-0.55, -0.32], [0.55, -0.32], [-0.55, 0.32], [0.55, 0.32]]) B.add(G.box(), mtx(tx + a, y + 0.37, tz + c, 0.07, 0.74, 0.07), WOOD);
+  for (const sgn of [-1, 1]) {
+    const cz = tz + sgn * 0.75;
+    B.add(G.box(), mtx(tx, y + 0.45, cz, 0.45, 0.06, 0.45), WOOD);
+    B.add(G.box(), mtx(tx, y + 0.72, cz + sgn * 0.2, 0.45, 0.5, 0.05), WOOD);
+    for (const [a, c] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) B.add(G.box(), mtx(tx + a, y + 0.22, cz + c, 0.05, 0.44, 0.05), WOOD);
+  }
+  B.add(G.cyl(10), mtx(tx + 0.3, y + 0.86, tz, 0.08, 0.16, 0.08), 0xf4f4f4); // vaso
+  B.add(G.ico(), mtx(tx + 0.3, y + 1.0, tz, 0.12, 0.12, 0.12), 0x3faf6f);
+  // cama encostada na parede do fundo
+  const alongX = back === 'n' || back === 's';
+  const bx = alongX ? ix0 + 1.3 : (back === 'w' ? ix0 + 1.05 : ix1 - 1.05);
+  const bz = alongX ? (back === 'n' ? iz0 + 1.05 : iz1 - 1.05) : iz0 + 1.3;
+  const bw = alongX ? 2.0 : 1.4, bd = alongX ? 1.4 : 2.0;
+  B.add(G.box(), mtx(bx, y + 0.25, bz, bw, 0.5, bd), WOOD);
+  B.add(G.box(), mtx(bx, y + 0.55, bz, bw - 0.1, 0.12, bd - 0.1), 0xf2f2f2);
+  B.add(G.box(), mtx(bx, y + 0.63, bz, alongX ? bw * 0.55 : bw - 0.12, 0.05, alongX ? bd - 0.12 : bd * 0.55), FAB);
+  // estante na lateral
+  const side = alongX ? (r() < 0.5 ? 'w' : 'e') : (r() < 0.5 ? 'n' : 's');
+  const sx = side === 'w' ? ix0 + 0.22 : side === 'e' ? ix1 - 0.22 : b.cx + b.w * 0.2;
+  const sz = side === 'n' ? iz0 + 0.22 : side === 's' ? iz1 - 0.22 : b.cz + b.d * 0.2;
+  const sAlongX = side === 'n' || side === 's';
+  B.add(G.box(), mtx(sx, y + 0.9, sz, sAlongX ? 1.4 : 0.4, 1.8, sAlongX ? 0.4 : 1.4), WOOD);
+  for (let k = 0; k < 3; k++) {
+    for (let j = 0; j < 4; j++) {
+      const off = (j - 1.5) * 0.3;
+      B.add(G.box(), mtx(sx + (sAlongX ? off : 0), y + 0.45 + k * 0.5, sz + (sAlongX ? 0 : off), sAlongX ? 0.2 : 0.3, 0.3, sAlongX ? 0.3 : 0.2), [0xc8323c, 0x2f6fe0, 0xf2c14e, 0x3faf6f][(j + k) % 4]);
+    }
+  }
+  // luminária no teto
+  Gl.add(G.sph(), mtx(b.cx, y + Math.min(b.h, 3.2) - 0.35, b.cz, 0.2, 0.12, 0.2), 0xfff3c4);
 }
 
 function decoratePavilion(B, Gl, b) {
@@ -655,6 +706,56 @@ export function buildScenery(world, scene) {
   const terrain = new THREE.Mesh(tg, terrainMat);
   terrain.receiveShadow = true;
   scene.add(terrain);
+
+  // grama e flores (instanciadas, sem sombra para ficar leve)
+  const grng = mulberry32(world.seed ^ 0x7f4a7c15);
+  const blade = new THREE.ConeGeometry(0.07, 0.55, 3);
+  blade.translate(0, 0.27, 0);
+  const grassMesh = new THREE.InstancedMesh(blade, new THREE.MeshLambertMaterial({ color: 0xffffff }), 14000);
+  const flower = new THREE.IcosahedronGeometry(0.08, 0);
+  const flowerMesh = new THREE.InstancedMesh(flower, new THREE.MeshLambertMaterial({ color: 0xffffff }), 2500);
+  const tm = new THREE.Matrix4();
+  const tq = new THREE.Quaternion();
+  const ts = new THREE.Vector3();
+  const tp = new THREE.Vector3();
+  const tc = new THREE.Color();
+  let gi = 0, fi = 0;
+  for (let k = 0; k < 60000 && (gi < 14000 || fi < 2500); k++) {
+    const x = (grng() - 0.5) * HALF * 1.7;
+    const z = (grng() - 0.5) * HALF * 1.7;
+    const hgt = world.height(x, z);
+    if (hgt < WATER_LEVEL + 1 || hgt > 13) continue;
+    const td = townDistance(x, z);
+    const park = x > 12 && x < 50 && z > 12 && z < 50 && Math.hypot(x - POND.x, z - POND.z) > POND.r + 1.5;
+    if (td < 4 && !park) continue;
+    if (!world.foot.every((f) => x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1)) continue;
+    const clump = 3 + Math.floor(grng() * 4);
+    for (let c = 0; c < clump && gi < 14000; c++) {
+      tp.set(x + (grng() - 0.5) * 0.8, 0, z + (grng() - 0.5) * 0.8);
+      tp.y = world.height(tp.x, tp.z) - 0.02;
+      tq.setFromEuler(new THREE.Euler((grng() - 0.5) * 0.5, grng() * 6, (grng() - 0.5) * 0.5));
+      const sc = 0.6 + grng() * 0.8;
+      ts.set(sc, sc * (0.8 + grng() * 0.6), sc);
+      tm.compose(tp, tq, ts);
+      grassMesh.setMatrixAt(gi, tm);
+      tc.setHSL(0.25 + grng() * 0.06, 0.55, 0.32 + grng() * 0.12);
+      grassMesh.setColorAt(gi, tc);
+      gi++;
+    }
+    if (grng() < 0.12 && fi < 2500) {
+      tp.set(x, world.height(x, z) + 0.3, z);
+      ts.setScalar(0.8 + grng() * 0.6);
+      tm.compose(tp, tq.identity(), ts);
+      flowerMesh.setMatrixAt(fi, tm);
+      tc.set([0xffffff, 0xffe066, 0xff8fb3, 0xb38cff, 0xff6b4a][Math.floor(grng() * 5)]);
+      flowerMesh.setColorAt(fi, tc);
+      fi++;
+    }
+  }
+  grassMesh.count = gi;
+  flowerMesh.count = fi;
+  grassMesh.receiveShadow = true;
+  scene.add(grassMesh, flowerMesh);
 
   const B = new Batch();
   const Gl = new Batch();

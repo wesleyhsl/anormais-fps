@@ -5,7 +5,7 @@ import { PLAYER, NADE } from '../shared/world.js';
 import { WEAPONS, MAX_HP, MAX_SHIELD, RESPAWN_MS, SHIELD_DELAY } from '../shared/weapons.js';
 
 function mkGame(bots = 0) {
-  return new Game({ seed: 1337, bots, rng: () => 0.42, startWeapons: ['ar', 'smg', 'shotgun', 'sniper', 'pistol'] });
+  return new Game({ seed: 1337, bots, rng: () => 0.42, startWeapons: ['ar', 'smg', 'shotgun', 'sniper', 'pistol', 'lmg', 'dmr', 'revolver'] });
 }
 function collector() {
   const msgs = [];
@@ -191,7 +191,7 @@ test('morto renasce com vida, escudo, munição e granadas', () => {
 });
 
 test('fire rate é respeitado em todas as armas', () => {
-  for (const w of ['ar', 'smg', 'pistol']) {
+  for (const w of ['ar', 'smg', 'pistol', 'lmg', 'dmr', 'revolver']) {
     const g = mkGame();
     const a = g.addPlayer('A', collector(), 0);
     const b = g.addPlayer('B', collector(), 0);
@@ -417,4 +417,26 @@ test('bots: dano reduzido', () => {
   const { o, d } = aim(bot, b);
   g.fire(bot, o, [d], 100);
   assert.equal(b.hp, MAX_HP - Math.round(WEAPONS.ar.damage * 0.55));
+});
+
+test('suprimento aéreo: cai, solta loot raro, some quando pego', () => {
+  const g = new Game({ seed: 1337, bots: 0, rng: () => 0.42 });
+  const s = collector();
+  const a = g.addPlayer('A', s, 0);
+  g.tick(100, 0.05);
+  assert.ok(g.nextDrop > 100);
+  g.tick(g.nextDrop, 0.05);
+  assert.equal(s.of('drop').length, 1);
+  const d = g.drops[0];
+  const before = g.loot.length;
+  g.tick(d.landAt, 0.05);
+  assert.equal(s.of('droplanded').length, 1);
+  const items = g.loot.slice(before);
+  assert.equal(items.length, 5);
+  assert.ok(['lmg', 'dmr', 'sniper'].includes(items[0].type));
+  place(a, d.x, d.y, d.z, d.landAt);
+  g.handle(a.id, { t: 'pick', id: items[0].id }, d.landAt + 10);
+  assert.ok(a.has[items[0].type]);
+  g.tick(d.landAt + 100, 0.05);
+  assert.ok(!g.loot.some((l) => l.id === items[0].id), 'loot temporário removido');
 });

@@ -45,6 +45,10 @@ export class Game {
     this.walls = new Map();
     this.nextWall = 1;
     this.loot = this.world.lootSpots.map((s, i) => ({ id: i + 1, type: s.type, x: s.x, y: s.y, z: s.z, on: true, back: 0 }));
+    this.nextLootId = this.loot.length + 1;
+    this.nextDrop = null;
+    this.drops = [];
+    this.nextDropId = 1;
     this.vehicles = this.world.vehicleSpots.map((s, i) => ({ id: i + 1, type: s.type, x: s.x, y: s.y, z: s.z, yaw: s.yaw, driver: null }));
   }
 
@@ -67,6 +71,37 @@ export class Game {
     if (!this.walls.delete(id)) return;
     this.world.removeDyn('ice' + id);
     this.broadcast({ t: 'icegone', id });
+  }
+
+  // ---------- suprimento aéreo ----------
+  static DROP_EVERY = 100000;
+  static DROP_FALL = 8000;
+
+  _spawnLoot(type, x, y, z, temp) {
+    const it = { id: this.nextLootId++, type, x, y, z, on: true, back: 0, temp };
+    this.loot.push(it);
+    this.broadcast({ t: 'lootset', id: it.id, on: 1, type, p: [round2(x), round2(y), round2(z)] });
+    return it;
+  }
+
+  startDrop(now) {
+    const sp = this.world.spawns[Math.floor(this.rng() * Math.min(45, this.world.spawns.length))];
+    const d = { id: this.nextDropId++, x: sp.x, y: sp.y, z: sp.z, landAt: now + Game.DROP_FALL, landed: false };
+    this.drops.push(d);
+    this.broadcast({ t: 'drop', id: d.id, p: [round2(d.x), round2(d.y), round2(d.z)], ms: Game.DROP_FALL });
+    return d;
+  }
+
+  _landDrop(d) {
+    d.landed = true;
+    const rare = ['lmg', 'dmr', 'sniper'];
+    const gun = rare[Math.floor(this.rng() * rare.length)];
+    const items = [gun, 'medkit', 'medkit', 'armor', 'ice'];
+    items.forEach((t, i) => {
+      const a = (i / items.length) * Math.PI * 2;
+      this._spawnLoot(t, d.x + Math.cos(a) * 1.6, d.y, d.z + Math.sin(a) * 1.6, true);
+    });
+    this.broadcast({ t: 'droplanded', id: d.id });
   }
 
   // ---------- loot e cura ----------
@@ -94,7 +129,7 @@ export class Game {
       e.ice = Math.min(ICE.charges + 3, e.ice + 2);
     }
     it.on = false;
-    it.back = now + 45000;
+    it.back = it.temp ? Infinity : now + 45000;
     this.broadcast({ t: 'lootset', id: it.id, on: 0 });
     e.send({ t: 'picked', type: t });
     this._inv(e);
@@ -501,6 +536,16 @@ export class Game {
       if (e.bot) this._botThink(e, now, dt);
     }
     for (const w of [...this.walls.values()]) if (now >= w.until) this._removeWall(w.id);
+    if (this.humanCount() > 0) {
+      if (this.nextDrop === null) this.nextDrop = now + 45000;
+      if (now >= this.nextDrop) {
+        this.nextDrop = now + Game.DROP_EVERY;
+        this.startDrop(now);
+      }
+    }
+    for (const d of this.drops) if (!d.landed && now >= d.landAt) this._landDrop(d);
+    this.drops = this.drops.filter((d) => !d.landed || now < d.landAt + 60000);
+    this.loot = this.loot.filter((l) => !(l.temp && !l.on));
     for (const l of this.loot) {
       if (!l.on && now >= l.back) {
         l.on = true;

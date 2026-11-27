@@ -109,6 +109,37 @@ export function createGun(type) {
     u.muzzle = new THREE.Vector3(0, 0.05, -0.99);
     u.rightHand = new THREE.Vector3(0, -0.04, 0.03);
     u.leftHand = new THREE.Vector3(0, -0.02, -0.33);
+  } else if (type === 'lmg') {
+    add(0.07, 0.1, 0.5, 0, 0.04, -0.1, GUN.olive); // corpo
+    add(0.028, 0.028, 0.5, 0, 0.05, -0.6, GUN.black, 'cyl'); // cano grosso
+    add(0.05, 0.05, 0.12, 0, 0.05, -0.38, GUN.metal, 'cyl'); // luva do cano
+    add(0.14, 0.14, 0.12, -0.06, -0.08, -0.08, GUN.olive, 'cyl').rotation.z = Math.PI / 2; // caixa de munição redonda
+    add(0.035, 0.1, 0.045, 0, -0.04, 0.03, GUN.black).rotation.x = 0.2;
+    add(0.06, 0.1, 0.25, 0, 0.02, 0.26, GUN.black); // coronha
+    add(0.012, 0.3, 0.012, 0.05, -0.12, -0.6, GUN.black).rotation.z = 0.4; // bipé
+    add(0.012, 0.3, 0.012, -0.05, -0.12, -0.6, GUN.black).rotation.z = -0.4;
+    u.muzzle = new THREE.Vector3(0, 0.05, -0.86);
+    u.rightHand = new THREE.Vector3(0, -0.03, 0.03);
+    u.leftHand = new THREE.Vector3(0, -0.02, -0.36);
+  } else if (type === 'dmr') {
+    add(0.05, 0.08, 0.45, 0, 0.03, -0.1, 0x8a5a33); // madeira
+    add(0.018, 0.018, 0.5, 0, 0.05, -0.55, GUN.black, 'cyl');
+    add(0.028, 0.028, 0.22, 0, 0.12, -0.1, GUN.black, 'cyl'); // luneta curta
+    add(0.035, 0.035, 0.04, 0, 0.12, -0.22, GUN.black, 'cyl');
+    add(0.03, 0.12, 0.05, 0, -0.07, -0.12, GUN.black); // pente
+    add(0.035, 0.1, 0.045, 0, -0.04, 0.03, 0x8a5a33).rotation.x = 0.2;
+    add(0.05, 0.11, 0.25, 0, 0.0, 0.24, 0x8a5a33);
+    u.muzzle = new THREE.Vector3(0, 0.05, -0.8);
+    u.rightHand = new THREE.Vector3(0, -0.04, 0.03);
+    u.leftHand = new THREE.Vector3(0, -0.01, -0.32);
+  } else if (type === 'revolver') {
+    add(0.035, 0.035, 0.22, 0, 0.07, -0.13, GUN.metal, 'cyl'); // cano
+    add(0.06, 0.06, 0.07, 0, 0.05, -0.02, GUN.metal, 'cyl'); // tambor
+    add(0.035, 0.05, 0.08, 0, 0.06, 0.03, GUN.metal);
+    add(0.035, 0.11, 0.045, 0, -0.03, 0.05, 0x8a5a33).rotation.x = 0.35; // cabo de madeira
+    u.muzzle = new THREE.Vector3(0, 0.07, -0.25);
+    u.rightHand = new THREE.Vector3(0, -0.03, 0.05);
+    u.leftHand = new THREE.Vector3(-0.025, -0.04, 0.035);
   } else {
     // fuzil AR
     add(0.055, 0.08, 0.42, 0, 0.04, -0.1, GUN.metal); // receptor
@@ -316,6 +347,9 @@ const GUN_POS = {
   shotgun: new THREE.Vector3(0.13, -0.17, -0.28),
   sniper: new THREE.Vector3(0.13, -0.16, -0.3),
   pistol: new THREE.Vector3(0.06, -0.1, -0.45),
+  revolver: new THREE.Vector3(0.06, -0.1, -0.45),
+  lmg: new THREE.Vector3(0.14, -0.2, -0.28),
+  dmr: new THREE.Vector3(0.13, -0.16, -0.3),
 };
 
 export function setCharacterWeapon(model, type) {
@@ -414,7 +448,7 @@ export function createViewmodel() {
   const sleeve = mat(0x23293a, 0.75);
   const skin = mat(0xe0ac86, 0.6);
   const glove = mat(0x222222, 0.7);
-  for (const t of ['ar', 'smg', 'shotgun', 'sniper', 'pistol']) {
+  for (const t of ['ar', 'smg', 'shotgun', 'sniper', 'pistol', 'lmg', 'dmr', 'revolver']) {
     const holder = new THREE.Group();
     const gun = createGun(t);
     gun.traverse((o) => { o.castShadow = false; });
